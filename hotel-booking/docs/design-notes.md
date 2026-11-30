@@ -90,3 +90,13 @@ Rule 1 failed: "lib/reservations/src/booking.dart imports package:hotel_booking/
 - Checks: 15 green (8 behaviour + 3 architecture + 4 API).
 - The seven requests in docs/api-check.md gave exactly the expected answers.
 - Restart check: after restarting the app R7 was still booked (R101 Cancelled, R102 Confirmed in PostgreSQL). The race still double-books (P09).
+
+# P08 design notes
+
+## Cache rule
+Booking (POST) and cancelling (DELETE) never read the cache: they always ask PostgreSQL, the source of truth. Only the free-room search is cached.
+
+## After
+- Checks: 17 green (8 behaviour + 3 architecture + 6 API).
+- 1,000 searches: 2,000 database queries without the cache, 2 with it (999 hits).
+- Stale result seen before invalidation; after invalidation the search is fresh right after a booking or cancel. The race still double-books (P09).

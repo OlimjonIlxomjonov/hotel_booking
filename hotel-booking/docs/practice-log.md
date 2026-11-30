@@ -40,3 +40,13 @@ What each practice changed in this project.
 - PostgreSQL stores (package postgres): `PostgresRoomCatalog` (rooms internal), `PostgresReservationStore` with `saveChanges()` (reservations internal). The store promise and BookingService became async (FutureOr + await); RoomCatalog.all() returns FutureOr.
 - test/api_test.dart: 4 API tests through the shelf handler. 15 green.
 - docs/requests/*.json, docs/api-check.md (seven requests ✓ + restart check), design-notes.md P07 sections (API decisions, API tests, After).
+
+## P08 · Cache and scale experiment
+- `Stats` (searches, databaseQueries, cacheHits, cacheMisses) and `CountingReservationStore` in lib/api.dart; new endpoint GET /stats; openapi.yaml version 1.1.0 with /stats and the Stats schema.
+- tool/measure.dart: sends 1,000 searches and prints average, p95, total and the GET /stats difference.
+- docker-compose.yml: Redis 8 `cache` service (locally: Homebrew redis-server).
+- lib/api_cache.dart: `KeyValueStore` (GET/SET EX/INCR), `RedisKeyValueStore` (package redis), `AvailabilityCache` with key availability:v{version}:{checkIn}:{checkOut}, TTL 30 s.
+- Search endpoint does cache-aside (Redis first, PostgreSQL on a miss). Successful POST and DELETE call `cache.invalidate()` (INCR availability:version). Booking never reads the cache.
+- Tests: in-memory KeyValueStore in the API tests, +2 cache tests ("second search is answered by the cache", "a booking and a cancel make the next search fresh"). 17 green.
+- Measured: no cache 2,000 queries / p95 1.3 ms; cache 2 queries, 999 hits / p95 0.9 ms. Reproduced the stale result (R7 still listed after booking, Omar still gets 409), fixed with invalidation; hot-key notes for New Year.
+- Docs: cache-experiment.md, adr-002-cache-availability.md, design-notes.md P08 (Cache rule, After).
