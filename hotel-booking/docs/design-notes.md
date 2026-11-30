@@ -124,3 +124,15 @@ Booking (POST) and cancelling (DELETE) never read the cache: they always ask Pos
 - Checks: 22 green (8 behaviour + 3 architecture + 11 API/queue).
 - One booking with a 1 s mail server: 1.03 s before, 0.026 s with the queue.
 - Burst of 30 with capacity 10: all 30 bookings 201, 11 accepted, 19 rejected, queued ≤ 10; drained shutdown completes all 11.
+
+# P11 design notes
+
+## The bug, before the fix
+The test "the same key twice makes one booking and returns the same id" sends Maya's booking twice with `Idempotency-Key: k-7f3a`. On the P10 code the second answer is 409 Unavailable (Expected 201, Actual 409): Maya is told her own room is taken.
+
+## Duplicate key
+A 23505 on `idempotency_keys` now means "this request was seen before": roll back to the savepoint, read the stored hash and reservation id, and answer with them (201) or 422 if the hash differs.
+
+## After
+- Checks: 26 green (+ same key twice, reused key 422, two keys two bookings, retry helper stops at its deadline).
+- Against PostgreSQL: first and retry both `201 R101`; same key with R8 → 422; two simultaneous requests with one key → both `201 R102`, one row; no key → P10 behaviour; --demo and --race unchanged; race over two instances still one 201 and one 409.

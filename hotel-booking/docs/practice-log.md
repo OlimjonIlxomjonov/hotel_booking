@@ -68,3 +68,14 @@ What each practice changed in this project.
 - tool/burst.dart: 30 legal bookings then GET /stats. Measured: queue → 26 ms per booking; unbounded → 29 jobs in memory; bounded → 11 accepted, 19 rejected, all 30 bookings succeed; drain vs no drain on shutdown.
 - Tests: +3 queue tests (booking does not wait, burst refused and counted, drained shutdown finishes all). 22 green.
 - Docs: queue-trace.md, adr-004-notification-concurrency.md, design-notes.md P10 (six concurrency shapes, After).
+
+## P11 · Request failure and safe retry
+- Step 1 test first: same `Idempotency-Key` twice. On the P10 code it failed (second answer 409 for Maya's own room).
+- db/init.sql: `idempotency_keys` table (key PRIMARY KEY, request_hash, reservation_id, created_at).
+- Reservations module: `IdempotencyStore` contract with `KeyClaim` (claim, complete, release), `InMemoryIdempotencyStore` for tests, `PostgresIdempotencyStore` (INSERT in a savepoint, catches exactly 23505 and reads the stored row).
+- bin/main.dart: the unit of work is now one transaction (`pool.runTx`) for the key and the booking; a non-2xx answer rolls back. Every handler returns its Response to the unit of work.
+- POST /reservations: without the header it behaves as before; with it: new key → book and complete (or release on 409); same key + same md5 request hash → the first 201 again; same key + different hash → 422 IdempotencyKeyReused. openapi.yaml 1.3.0.
+- PostgresReservationStore: SAVEPOINT around the INSERT so a refused insert does not poison the transaction; a deadlock (40P01) is retried once.
+- lib/api_retry.dart: `withBackoff` with exponential backoff (100 ms doubling to 3200 ms), full jitter and a deadline measured on a monotonic clock.
+- Tests: +4 (same key twice, reused key 422, two keys two bookings, retry helper stops at deadline). 26 green. Package crypto added for md5.
+- docs/adr-005-idempotent-booking.md.
