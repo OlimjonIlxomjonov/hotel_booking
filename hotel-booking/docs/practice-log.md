@@ -29,3 +29,14 @@ What each practice changed in this project.
 - bin/main.dart is the only app file that imports `src/` code (the wiring); the room list comes from the catalog.
 - test/architecture_test.dart: 3 border checks that read import lines (Reservations uses only contracts; Rooms depends on nothing; Payments/Notifications never depend on Reservations). Broke rule 1 on purpose, saw it fail, undid it. 11 green.
 - Docs: design-notes.md P06 sections (Before, Modules, Architecture rules, Broken on purpose, After); adr-001-modular-monolith.md; draw.io page "Modules".
+
+## P07 · Capacity and API design studio
+- docs/ moved into the hotel-booking/ folder (the course layout: the API serves docs/openapi.yaml and curl reads docs/requests/ from there).
+- docs/capacity.md: five assumptions and five results (0.33 searches/s average, 3.33/s = 200/min peak, 133 DB queries/s, 4.38 MB/year, bandwidth) and what P08 measures.
+- docker-compose.yml (PostgreSQL 18) and db/init.sql (rooms and reservations tables, R7 and R8). Locally we ran the same init.sql on Homebrew PostgreSQL 15 because Docker is not installed.
+- docs/openapi.yaml: the API contract (GET /rooms/availability with limit/after, POST /reservations, DELETE /reservations/{id}, five error titles as RFC 9457 problem details).
+- lib/api.dart (shelf + shelf_router): three endpoints outside the four modules, plus GET /openapi.yaml; a UnitOfWork runs each request's work and saves at the end.
+- bin/main.dart: no argument starts the web app on http://localhost:5080; --demo and --race keep the old output.
+- PostgreSQL stores (package postgres): `PostgresRoomCatalog` (rooms internal), `PostgresReservationStore` with `saveChanges()` (reservations internal). The store promise and BookingService became async (FutureOr + await); RoomCatalog.all() returns FutureOr.
+- test/api_test.dart: 4 API tests through the shelf handler. 15 green.
+- docs/requests/*.json, docs/api-check.md (seven requests ✓ + restart check), design-notes.md P07 sections (API decisions, API tests, After).

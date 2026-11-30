@@ -72,3 +72,21 @@ Rule 1 failed: "lib/reservations/src/booking.dart imports package:hotel_booking/
 - Tests: 11 passed (8 behaviour + 3 architecture checks).
 - Demo: the same nine lines as before.
 - Race: still double-booked, as before.
+
+# P07 design notes
+
+## API decisions
+- Free rooms come back sorted by room number as text, so R10 comes before R7; the `after` cursor compares text the same way.
+- Clients compare the error `title` (Unavailable, InvalidDates, UnknownRoom, InvalidRequest, NotFound); `detail` is only a sentence for people and may change.
+- The room type is not a fixed list in the API: it is catalog data from the rooms table, so a new type needs no API change.
+
+## API tests
+- GET /rooms/availability?checkIn=2026-11-12&checkOut=2026-11-14 → 200 with R7 and R8, next null.
+- POST Maya R7 12–14 → 201 {"id":"R101",...}; then POST Omar R7 13–15 → 409 Unavailable.
+- POST with checkOut equal to checkIn → 400 InvalidDates as application/problem+json.
+- POST Maya, DELETE /reservations/R101 → 204; DELETE again → 404 NotFound.
+
+## After
+- Checks: 15 green (8 behaviour + 3 architecture + 4 API).
+- The seven requests in docs/api-check.md gave exactly the expected answers.
+- Restart check: after restarting the app R7 was still booked (R101 Cancelled, R102 Confirmed in PostgreSQL). The race still double-books (P09).
