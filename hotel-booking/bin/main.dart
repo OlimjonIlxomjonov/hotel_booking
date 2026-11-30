@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:hotel_booking/api.dart';
 import 'package:hotel_booking/api_cache.dart';
+import 'package:hotel_booking/api_reads.dart';
 import 'package:hotel_booking/notifications/src/email.dart';
 import 'package:hotel_booking/notifications/src/queued.dart';
 import 'package:hotel_booking/reservations/reservations.dart';
@@ -12,7 +13,8 @@ import 'package:hotel_booking/reservations/src/store.dart';
 import 'package:hotel_booking/rooms/rooms.dart';
 import 'package:hotel_booking/rooms/src/catalog.dart';
 import 'package:hotel_booking/rooms/src/postgres_catalog.dart';
-import 'package:postgres/postgres.dart' show Endpoint, Pool, PoolSettings, SslMode;
+import 'package:postgres/postgres.dart'
+    show Endpoint, PgException, Pool, PoolSettings, Session, SslMode;
 import 'package:redis/redis.dart' show RedisConnection;
 import 'package:shelf/shelf.dart' show Response;
 import 'package:shelf/shelf_io.dart';
@@ -41,6 +43,9 @@ Future<void> main(List<String> args) async {
     await runApi();
   }
 }
+
+bool cameFromPostgres(Object error) =>
+    error is PgException || error is SocketException || error is TimeoutException;
 
 Future<void> runApi() async {
   final port = int.parse(Platform.environment['HOTEL_DB_PORT'] ?? '5432');
@@ -76,6 +81,39 @@ Future<void> runApi() async {
         return answer;
       });
 
+  final replicaPort = int.parse(Platform.environment['HOTEL_REPLICA_PORT'] ?? '5433');
+  final replica = Pool.withEndpoints([
+    Endpoint(
+        host: 'localhost',
+        port: replicaPort,
+        database: 'hotel',
+        username: 'hotel',
+        password: 'hotel')
+  ], settings: PoolSettings(sslMode: SslMode.disable, connectTimeout: const Duration(seconds: 1)));
+  final ownWrites = ReadYourWrites(DateTime.now,
+      Duration(seconds: int.parse(Platform.environment['HOTEL_READ_YOUR_WRITES_SECONDS'] ?? '5')));
+
+  Future<Response> readOn(
+          Session database, FutureOr<Response> Function(BookingService service) work) async =>
+      work(BookingService(
+          rooms,
+          CountingReservationStore(PostgresReservationStore(database, rooms), stats),
+          notifications));
+
+  Future<ReadAnswer> reads(
+      ReadFrom wanted, FutureOr<Response> Function(BookingService service) work) async {
+    if (wanted == ReadFrom.replica) {
+      try {
+        return ReadAnswer(await readOn(replica, work), ReadFrom.replica);
+      } catch (error) {
+        if (!cameFromPostgres(error)) rethrow;
+        final reason = error is PgException ? error.message : '$error';
+        print('The replica did not answer ($reason); reading from the primary.');
+      }
+    }
+    return ReadAnswer(await readOn(pool, work), ReadFrom.primary);
+  }
+
   final apiPort = int.parse(Platform.environment['HOTEL_PORT'] ?? '5080');
   ProcessSignal.sigint.watch().listen((_) async {
     print('Draining the notification queue...');
@@ -87,7 +125,8 @@ Future<void> runApi() async {
   });
 
   await serve(
-      createApi(rooms, unitOfWork, stats, cache, notificationCounts: notifications.counts),
+      createApi(rooms, unitOfWork, reads, ownWrites, stats, cache,
+          notificationCounts: notifications.counts),
       'localhost',
       apiPort);
   print('Listening on http://localhost:$apiPort');

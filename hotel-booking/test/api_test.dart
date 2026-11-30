@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:hotel_booking/api.dart';
 import 'package:hotel_booking/api_cache.dart';
+import 'package:hotel_booking/api_reads.dart';
 import 'package:hotel_booking/api_retry.dart';
 import 'package:hotel_booking/notifications/notifications.dart';
 import 'package:hotel_booking/notifications/src/email.dart';
@@ -61,25 +62,49 @@ Handler newApp() {
   Future<Response> unitOfWork(
           FutureOr<Response> Function(BookingService service, IdempotencyStore keys) work) async =>
       work(service, keys);
-  return createApi(rooms, unitOfWork, stats, AvailabilityCache(InMemoryKeyValueStore()));
+  Future<ReadAnswer> reads(
+          ReadFrom wanted, FutureOr<Response> Function(BookingService service) work) async =>
+      ReadAnswer(await work(service), wanted);
+  return createApi(rooms, unitOfWork, reads, ReadYourWrites(DateTime.now, const Duration(seconds: 5)),
+      stats, AvailabilityCache(InMemoryKeyValueStore()));
 }
 
 ({Handler handler, InMemoryReservationStore store}) newAppWithStore(
-    {Duration slowStep = Duration.zero}) {
+    {Duration slowStep = Duration.zero, bool replicaIsBehind = false, DateTime Function()? now}) {
   final stats = Stats();
-  final store = InMemoryReservationStore();
-  final service = BookingService(
-      rooms, CountingReservationStore(store, stats), EmailNotificationSender(),
-      slowStep: slowStep);
+  final rows = InMemoryReservationStore();
+  final store = CountingReservationStore(rows, stats);
+  final service = BookingService(rooms, store, EmailNotificationSender(), slowStep: slowStep);
+  final replica = replicaIsBehind
+      ? BookingService(rooms, CountingReservationStore(InMemoryReservationStore(), stats),
+          EmailNotificationSender())
+      : service;
   final keys = InMemoryIdempotencyStore();
   Future<Response> unitOfWork(
           FutureOr<Response> Function(BookingService service, IdempotencyStore keys) work) async =>
       work(service, keys);
+  Future<ReadAnswer> reads(
+          ReadFrom wanted, FutureOr<Response> Function(BookingService service) work) async =>
+      ReadAnswer(await work(wanted == ReadFrom.primary ? service : replica), wanted);
   return (
-    handler: createApi(rooms, unitOfWork, stats, AvailabilityCache(InMemoryKeyValueStore())),
-    store: store,
+    handler: createApi(rooms, unitOfWork, reads,
+        ReadYourWrites(now ?? DateTime.now, const Duration(seconds: 5)), stats,
+        AvailabilityCache(InMemoryKeyValueStore())),
+    store: rows,
   );
 }
+
+({DateTime Function() now, void Function(Duration by) move}) testClock() {
+  var time = DateTime.utc(2026, 11, 12, 9);
+  return (now: () => time, move: (by) => time = time.add(by));
+}
+
+Future<Response> read(Handler app, String path, {Response? after}) {
+  final cookie = after?.headers['set-cookie'];
+  return send(app, 'GET', path, null, {if (cookie != null) 'cookie': cookie.split(';').first});
+}
+
+String? answeredBy(Response response) => response.headers[readFromHeader];
 
 Confirmation aConfirmation(int number) => Confirmation('R${101 + number}', 'guest$number@example.com',
     'R7', DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 2));
@@ -299,5 +324,48 @@ void main() {
 
     expect(attempts, 3, reason: 'ends at 300, 700, 1200; at 1200 the 400 ms wait would pass 1000 ms');
     expect(slept, 300, reason: '100 + 200, and then it stopped');
+  });
+
+  test('a booking can be read back', () async {
+    final app = newAppWithStore();
+    await send(app.handler, 'POST', '/reservations', maya);
+
+    final page = await send(app.handler, 'GET', '/reservations/R101');
+    expect(page.statusCode, 200);
+    expect(await page.readAsString(),
+        '{"id":"R101","room":"R7","checkIn":"2026-11-12","checkOut":"2026-11-14","status":"Confirmed"}');
+    expect((await send(app.handler, 'GET', '/reservations/R999')).statusCode, 404);
+  });
+
+  test('a guest sees her own booking while the replica is behind', () async {
+    final app = newAppWithStore(replicaIsBehind: true);
+    final booked = await send(app.handler, 'POST', '/reservations', maya);
+
+    final page = await read(app.handler, '/reservations/R101', after: booked);
+
+    expect(page.statusCode, 200, reason: 'in Step 3 this is 404: the replica does not have it yet');
+    expect(answeredBy(page), 'primary');
+  });
+
+  test('someone who has not written reads the replica', () async {
+    final app = newAppWithStore(replicaIsBehind: true);
+    await send(app.handler, 'POST', '/reservations', maya);
+
+    final page = await send(app.handler, 'GET', '/reservations/R101');
+
+    expect(page.statusCode, 404);
+    expect(answeredBy(page), 'replica');
+  });
+
+  test('her reads go back to the replica when the window ends', () async {
+    final clock = testClock();
+    final app = newAppWithStore(replicaIsBehind: true, now: clock.now);
+    final booked = await send(app.handler, 'POST', '/reservations', maya);
+
+    clock.move(const Duration(milliseconds: 4900));
+    expect(answeredBy(await read(app.handler, '/reservations/R101', after: booked)), 'primary');
+
+    clock.move(const Duration(milliseconds: 200));
+    expect(answeredBy(await read(app.handler, '/reservations/R101', after: booked)), 'replica');
   });
 }

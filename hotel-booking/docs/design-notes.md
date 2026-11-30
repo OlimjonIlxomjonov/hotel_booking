@@ -136,3 +136,13 @@ A 23505 on `idempotency_keys` now means "this request was seen before": roll bac
 ## After
 - Checks: 26 green (+ same key twice, reused key 422, two keys two bookings, retry helper stops at its deadline).
 - Against PostgreSQL: first and retry both `201 R101`; same key with R8 → 422; two simultaneous requests with one key → both `201 R102`, one row; no key → P10 behaviour; --demo and --race unchanged; race over two instances still one 201 and one 409.
+
+# P12 design notes
+
+## Why the refresh said 404
+The booking was committed on the primary, but the refresh read the replica, whose replay was paused, so it truthfully did not have R101 yet. Nothing was broken; the replica was behind.
+
+## After
+- Checks: 30 green (+ a booking can be read back, a guest sees her own booking while the replica is behind, someone who has not written reads the replica, her reads go back to the replica when the window ends).
+- Live, replica paused: Maya with her cookie → 200 from the primary; no cookie → 404 from the replica; with the cookie 6 s later → replica again.
+- Replica stopped: reads fall back to the primary, bookings carry on. sync_state is async.

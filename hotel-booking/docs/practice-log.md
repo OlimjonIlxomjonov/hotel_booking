@@ -79,3 +79,12 @@ What each practice changed in this project.
 - lib/api_retry.dart: `withBackoff` with exponential backoff (100 ms doubling to 3200 ms), full jitter and a deadline measured on a monotonic clock.
 - Tests: +4 (same key twice, reused key 422, two keys two bookings, retry helper stops at deadline). 26 green. Package crypto added for md5.
 - docs/adr-005-idempotent-booking.md.
+
+## P12 · Read replica and read-your-writes
+- docker-compose.yml: a `replica` service (pg_basebackup -R -X stream -S replica, port 5433); db reads db/pg_hba.conf (new, allows replication) and keeps at most 1 GB of WAL for the slot; db/init.sql creates the replication slot. Locally verified with two PostgreSQL 15 servers (primary 5434, replica 5433): streaming, read-only replica.
+- docs/replica-lag.md: lag quiet (0 bytes) and after 200 000-row bursts (105–147 ms); bytes_behind is the honest number right after a burst.
+- New endpoint GET /reservations/{id} (the guest's booking page) using `BookingService.findReservation`. openapi.yaml 1.4.0 (operation, Hotel-Read-From header, Set-Cookie on 201/204, ReservationDetails schema).
+- lib/api_reads.dart: `ReadFrom`, `ReadAnswer`, `ReadWork`, and `ReadYourWrites` (cookie `hotel-wrote-at`, 5 s window, injected clock). Reads (booking page, search cache miss) go to the replica unless the client wrote in the last 5 s; every read answers `Hotel-Read-From`.
+- bin/main.dart: a second pool to the replica (HOTEL_REPLICA_PORT), `reads()` falls back to the primary when the replica does not answer.
+- Reproduced the empty refresh (paused replay → 404 from the replica), fixed with the cookie. Experiments: replica stopped (reads fall back, bookings fine); synchronous remote_apply with the replica stopped (booking hangs on SyncRep, saved without the guest being told); commit timings per mode.
+- Tests: +4 (30 green). docs/adr-006-read-replica.md.
