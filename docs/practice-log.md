@@ -19,3 +19,13 @@ What each practice changed in this project.
 - docs/quality-scenarios.md: stakeholders and six quality scenarios S1–S6 (performance, data integrity, availability, security, modifiability, sustainability), each with seven lines and a measured result.
 - docs/contexts.md: 18 hotel words with meanings and code names; four bounded contexts (Rooms, Reservations, Payments, Notifications) with job, words, rules, needs and tells; "Same word, different meaning" (Room, Status, Cancel); owners of the 8 rule cards; what crosses each border (ReservationConfirmed event, rooms question, deposit question).
 - draw.io page "Context map": 4 contexts, Reservations green, 2 question arrows and 1 dotted event arrow, all starting at Reservations.
+
+## P06 · Modular-monolith architecture review
+- The P04 code moved into four modules under lib/: `rooms/`, `reservations/`, `payments/`, `notifications/`. Each has a public contract file (`<module>.dart`) and internal code in `src/`.
+- Rooms: `Room` and the new `RoomCatalog` promise with `InMemoryRoomCatalog`.
+- Notifications: its own `Confirmation` message (reservationId, guestEmail, roomNumber, checkIn, checkOut) so it no longer needs the Reservation class; email and SMS senders are internal.
+- Reservations: domain types, the store promise, BookingService (now sends a Confirmation), internal `InMemoryReservationStore`.
+- Payments (new): `PaymentStatus`, `PaymentService.takeDeposit`, internal `SimulatedPaymentService` (used later in P12c/P17).
+- bin/main.dart is the only app file that imports `src/` code (the wiring); the room list comes from the catalog.
+- test/architecture_test.dart: 3 border checks that read import lines (Reservations uses only contracts; Rooms depends on nothing; Payments/Notifications never depend on Reservations). Broke rule 1 on purpose, saw it fail, undid it. 11 green.
+- Docs: design-notes.md P06 sections (Before, Modules, Architecture rules, Broken on purpose, After); adr-001-modular-monolith.md; draw.io page "Modules".

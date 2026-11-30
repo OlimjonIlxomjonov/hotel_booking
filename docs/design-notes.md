@@ -41,3 +41,34 @@ draw.io page "Classes - after": BookingService uses two interfaces, ReservationS
 - Tests: 6 passed after the refactoring (8 after Step 7: + R6 and SMS).
 - Demo: the same nine lines as in P03.
 - Race: still double-booked (Maya Accepted R101, Omar Accepted R102).
+
+# P06 design notes
+
+## Before
+- Tests: 8 passed (dart test).
+- Demo: the nine lines from P04 (Free rooms 12-14 Nov: R7, R8 ... Confirmation emails sent: 2).
+- Race: still double-booked (Maya Accepted R101, Omar Accepted R102).
+
+## Modules
+
+| Module | Public contract (others may use) | Internal code (only the module, the wiring and the tests) |
+|---|---|---|
+| Rooms | Room, the room catalog promise (RoomCatalog) | InMemoryRoomCatalog |
+| Reservations | BookingService, BookingResult, Reservation, DateRange, Guest, ReservationStatus, the store promise (ReservationStore) | InMemoryReservationStore |
+| Payments | PaymentStatus, the payment service promise (PaymentService) | SimulatedPaymentService |
+| Notifications | Confirmation, the notification sender promise (NotificationSender) | EmailNotificationSender, SmsNotificationSender |
+
+In Dart a module is a folder: `lib/<module>/<module>.dart` is the contract, `lib/<module>/src/` is the internal code.
+
+## Architecture rules
+1. Reservations uses only the public contracts of other modules: BookingService may use the Notifications contract, never the email sender.
+2. Rooms does not depend on any other module: it knows nothing about reservations, money or messages.
+3. Payments and Notifications do not depend on Reservations: the arrows point one way, from Reservations outwards.
+
+## Broken on purpose
+Rule 1 failed: "lib/reservations/src/booking.dart imports package:hotel_booking/notifications/src/email.dart" (+10 -1). The 8 booking tests stayed green; after removing the import all 11 checks were green again.
+
+## After
+- Tests: 11 passed (8 behaviour + 3 architecture checks).
+- Demo: the same nine lines as before.
+- Race: still double-booked, as before.
