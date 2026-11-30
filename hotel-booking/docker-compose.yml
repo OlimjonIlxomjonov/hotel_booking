@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:18
-    command: postgres -c hba_file=/etc/postgresql/pg_hba.conf -c max_slot_wal_keep_size=1GB
+    command: postgres -c hba_file=/etc/postgresql/pg_hba.conf -c max_slot_wal_keep_size=1GB -c max_prepared_transactions=10
     environment:
       POSTGRES_DB: hotel
       POSTGRES_USER: hotel
@@ -10,6 +10,7 @@ services:
       - "5432:5432"
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./db/payments.sql:/docker-entrypoint-initdb.d/payments.sql:ro
       - ./db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - hotel-data:/var/lib/postgresql
 
@@ -27,7 +28,7 @@ services:
             echo "waiting for db..."; rm -rf "$$PGDATA"; sleep 1
           done
         fi
-        exec postgres
+        exec postgres -c max_prepared_transactions=10
     ports:
       - "5433:5432"
     depends_on:

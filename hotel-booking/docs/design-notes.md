@@ -146,3 +146,10 @@ The booking was committed on the primary, but the refresh read the replica, whos
 - Checks: 30 green (+ a booking can be read back, a guest sees her own booking while the replica is behind, someone who has not written reads the replica, her reads go back to the replica when the window ends).
 - Live, replica paused: Maya with her cookie → 200 from the primary; no cookie → 404 from the replica; with the cookie 6 s later → replica again.
 - Replica stopped: reads fall back to the primary, bookings carry on. sync_state is async.
+
+# P12b design notes
+
+## After
+- Checks: 34 green (+4 coordinator tests: both commit; a refused prepare rolls back the prepared one; after a crash the log finishes both; no decision means rollback).
+- Naive: R101 booked with no deposit. 2PC: a refused deposit leaves neither (R102); a good one leaves both (R103).
+- Cost: 1.21 ms → 1.66 ms per booking. Crash between phases: prepared transactions hold their locks, the next guest for R7 hangs, finished by hand from coordinator-decisions.log.

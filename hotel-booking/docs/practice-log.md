@@ -88,3 +88,13 @@ What each practice changed in this project.
 - bin/main.dart: a second pool to the replica (HOTEL_REPLICA_PORT), `reads()` falls back to the primary when the replica does not answer.
 - Reproduced the empty refresh (paused replay → 404 from the replica), fixed with the cookie. Experiments: replica stopped (reads fall back, bookings fine); synchronous remote_apply with the replica stopped (booking hangs on SyncRep, saved without the guest being told); commit timings per mode.
 - Tests: +4 (30 green). docs/adr-006-read-replica.md.
+
+## P12b · Both or neither across two databases (two-phase commit)
+- Detailed course pages were not published yet (only the planning brief); built from the brief.
+- db/payments.sql: a second database `payments` with a `deposits` table; docker-compose.yml mounts it and sets `max_prepared_transactions=10` on db and replica.
+- lib/payments/src/postgres_deposits.dart: `PostgresDepositStore` (Payments' own SQL).
+- lib/two_phase.dart: `TwoPhaseCoordinator` (prepare all → flush decision to the log → commit all; abort on any refused prepare; `recover` from the log, presumed abort), `Participant`, `DecisionLog`/`FileDecisionLog`, and `PostgresParticipant` (BEGIN, work, PREPARE TRANSACTION, COMMIT/ROLLBACK PREPARED; gid suffixed with the participant name).
+- tool/two_phase.dart: `naive` (booking with no payment), `2pc-fail` (neither), `2pc` (both), `measure` (1.21 vs 1.66 ms), `crash` (SIGKILL after the decision).
+- Showed the blocking window: locks held by the abandoned prepared transactions, another booking hanging, manual COMMIT PREPARED from the decision log.
+- Tests: +4 coordinator tests with fake participants. 34 green.
+- Docs: two-phase-commit.md, adr-007-two-phase-commit.md, design-notes.md P12b.
