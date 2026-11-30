@@ -8,6 +8,7 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
 import 'api_cache.dart';
+import 'notifications/notifications.dart';
 import 'reservations/reservations.dart';
 import 'rooms/rooms.dart';
 
@@ -101,7 +102,8 @@ Response toHttp(BookingResult result) {
   return problem(400, 'InvalidDates', 'checkOut must be after checkIn.');
 }
 
-Handler createApi(List<Room> rooms, UnitOfWork unitOfWork, Stats stats, AvailabilityCache cache) {
+Handler createApi(List<Room> rooms, UnitOfWork unitOfWork, Stats stats, AvailabilityCache cache,
+    {NotificationCounts Function()? notificationCounts}) {
   final router = Router();
 
   router.get('/openapi.yaml', (Request request) {
@@ -109,7 +111,18 @@ Handler createApi(List<Room> rooms, UnitOfWork unitOfWork, Stats stats, Availabi
         headers: {'content-type': 'application/yaml'});
   });
 
-  router.get('/stats', (Request request) => json(200, stats.toJson()));
+  router.get('/stats', (Request request) {
+    final counts = notificationCounts?.call();
+    return json(200, {
+      ...stats.toJson(),
+      if (counts != null) ...{
+        'notificationsAccepted': counts.accepted,
+        'notificationsRejected': counts.rejected,
+        'notificationsCompleted': counts.completed,
+        'notificationsQueued': counts.queued,
+      },
+    });
+  });
 
   router.get('/rooms/availability', (Request request) async {
     final query = request.url.queryParameters;

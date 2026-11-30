@@ -108,3 +108,19 @@ Booking (POST) and cancelling (DELETE) never read the cache: they always ask Pos
 - `--race` now prints "Only one guest has R7." (the list store refuses an overlapping save).
 - Race tool against one and against two instances: one 201 and one 409; exactly one Confirmed reservation for R7.
 - A direct INSERT in psql is refused by `reservations_no_overlap`.
+
+# P10 design notes
+
+## Concurrency model
+- Actor: rejected, it would also serialise bookings per room and move the booking rule out of the database (ADR-003).
+- Reactive pipeline: rejected, there is only one stage.
+- Fork–join: rejected, nobody waits for the email; it is not part of the booking.
+- Structured concurrency: rejected, the email must outlive the request that caused it.
+- Software transactional memory: rejected, there is no shared state to compose.
+- Kept: a bounded queue with one worker, because the email is one fire-and-forget stage the request causes but does not own, and it needs a limit.
+- What it still cannot do: survive a killed process; queued emails are lost silently (outbox fixes that).
+
+## After
+- Checks: 22 green (8 behaviour + 3 architecture + 11 API/queue).
+- One booking with a 1 s mail server: 1.03 s before, 0.026 s with the queue.
+- Burst of 30 with capacity 10: all 30 bookings 201, 11 accepted, 19 rejected, queued ≤ 10; drained shutdown completes all 11.

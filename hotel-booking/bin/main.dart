@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:hotel_booking/api.dart';
 import 'package:hotel_booking/api_cache.dart';
 import 'package:hotel_booking/notifications/src/email.dart';
+import 'package:hotel_booking/notifications/src/queued.dart';
 import 'package:hotel_booking/reservations/reservations.dart';
 import 'package:hotel_booking/reservations/src/postgres_store.dart';
 import 'package:hotel_booking/reservations/src/store.dart';
@@ -45,7 +46,13 @@ Future<void> runApi() async {
     Endpoint(host: 'localhost', port: port, database: 'hotel', username: 'hotel', password: 'hotel')
   ], settings: PoolSettings(sslMode: SslMode.disable));
   final rooms = await PostgresRoomCatalog(pool).all();
-  final email = EmailNotificationSender();
+  final email = EmailNotificationSender(
+      sendSeconds: double.parse(Platform.environment['HOTEL_EMAIL_SECONDS'] ?? '0'));
+  final notifications = QueuedNotificationSender(
+    email,
+    capacity: int.parse(Platform.environment['HOTEL_QUEUE_CAPACITY'] ?? '10'),
+    workers: int.parse(Platform.environment['HOTEL_WORKERS'] ?? '1'),
+  );
   final stats = Stats();
   final redisPort = int.parse(Platform.environment['HOTEL_REDIS_PORT'] ?? '6379');
   final redis = await RedisConnection().connect('localhost', redisPort);
@@ -56,13 +63,26 @@ Future<void> runApi() async {
   Future<T> unitOfWork<T>(FutureOr<T> Function(BookingService service) work) async {
     final store = PostgresReservationStore(pool, rooms);
     final result = await work(
-        BookingService(rooms, CountingReservationStore(store, stats), email, slowStep: slowStep));
+        BookingService(rooms, CountingReservationStore(store, stats), notifications,
+            slowStep: slowStep));
     await store.saveChanges();
     return result;
   }
 
   final apiPort = int.parse(Platform.environment['HOTEL_PORT'] ?? '5080');
-  await serve(createApi(rooms, unitOfWork, stats, cache), 'localhost', apiPort);
+  ProcessSignal.sigint.watch().listen((_) async {
+    print('Draining the notification queue...');
+    await notifications.close(drain: true);
+    final left = notifications.counts();
+    print('Notification worker stopped. '
+        'accepted=${left.accepted} completed=${left.completed} queued=${left.queued}');
+    exit(0);
+  });
+
+  await serve(
+      createApi(rooms, unitOfWork, stats, cache, notificationCounts: notifications.counts),
+      'localhost',
+      apiPort);
   print('Listening on http://localhost:$apiPort');
 }
 

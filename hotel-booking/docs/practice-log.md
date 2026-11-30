@@ -59,3 +59,12 @@ What each practice changed in this project.
 - Code: `OverlapRejected`; PostgresReservationStore maps SQLSTATE 23P01 to it; BookingService answers Unavailable; the list store's save refuses overlaps too, so `--race` now says "Only one guest has R7."
 - Tests: +2 concurrency tests (two bookings at the same moment give one reservation; store refuses an overlapping save without the pre-check). 19 green.
 - docs/adr-003-booking-concurrency.md.
+
+## P10 · Bounded async processing
+- `EmailNotificationSender(sendSeconds:)` (HOTEL_EMAIL_SECONDS) makes the simulated mail server slow; measured 1.03 s per booking and 30.5 s for 30 bookings with the email inside the request.
+- lib/notifications/src/queued.dart: `QueuedNotificationSender`, a bounded in-memory queue (HOTEL_QUEUE_CAPACITY, default 10) with background workers (HOTEL_WORKERS, default 1). A full queue refuses and counts instead of waiting; `close(drain:)` empties it on shutdown.
+- Notifications contract: `sendConfirmation` returns FutureOr (BookingService awaits it), `NotificationCounts` and `CountingNotificationSender` so the API reads the counters without importing internal code.
+- GET /stats also shows notificationsAccepted/Rejected/Completed/Queued (openapi.yaml 1.2.0). bin/main.dart wires the queue and drains it on SIGINT.
+- tool/burst.dart: 30 legal bookings then GET /stats. Measured: queue → 26 ms per booking; unbounded → 29 jobs in memory; bounded → 11 accepted, 19 rejected, all 30 bookings succeed; drain vs no drain on shutdown.
+- Tests: +3 queue tests (booking does not wait, burst refused and counted, drained shutdown finishes all). 22 green.
+- Docs: queue-trace.md, adr-004-notification-concurrency.md, design-notes.md P10 (six concurrency shapes, After).

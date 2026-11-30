@@ -65,7 +65,7 @@ class BookingService {
       return BookingResult('Unavailable');
     }
     try {
-      notifications.sendConfirmation(
+      await notifications.sendConfirmation(
           Confirmation(reservation.id, guest.email, room.number, stay.checkIn, stay.checkOut));
     } catch (failure) {
       return BookingResult('Accepted', reservation.id, true);
