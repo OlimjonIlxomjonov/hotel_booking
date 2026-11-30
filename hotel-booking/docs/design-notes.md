@@ -153,3 +153,12 @@ The booking was committed on the primary, but the refresh read the replica, whos
 - Checks: 34 green (+4 coordinator tests: both commit; a refused prepare rolls back the prepared one; after a crash the log finishes both; no decision means rollback).
 - Naive: R101 booked with no deposit. 2PC: a refused deposit leaves neither (R102); a good one leaves both (R103).
 - Cost: 1.21 ms → 1.66 ms per booking. Crash between phases: prepared transactions hold their locks, the next guest for R7 hangs, finished by hand from coordinator-decisions.log.
+
+# P12c design notes
+
+## After
+- Checks: 41 green (+ relay duplicate gives one email, saga completed / compensated / in-tray, version vector order, clash kept, stale refused).
+- The P10 queue lost R101's confirmation on SIGKILL; with the outbox the confirmation is committed with the booking.
+- Relay killed after publishing 9001: it was published twice, marked once, and the guest got one email.
+- Saga: Completed (Aziz), Compensated (Bekzod, declined deposit), NeedsAttention (Dilnoza, refund refused) in the in-tray.
+- Version vectors: {desk:2} vs {desk:1, web:1} reported as a clash instead of last-writer-wins.

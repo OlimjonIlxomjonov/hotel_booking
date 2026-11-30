@@ -5,8 +5,8 @@ import 'package:hotel_booking/api.dart';
 import 'package:hotel_booking/api_cache.dart';
 import 'package:hotel_booking/api_reads.dart';
 import 'package:hotel_booking/notifications/src/email.dart';
-import 'package:hotel_booking/notifications/src/queued.dart';
 import 'package:hotel_booking/reservations/reservations.dart';
+import 'package:hotel_booking/reservations/src/outbox.dart';
 import 'package:hotel_booking/reservations/src/postgres_idempotency_store.dart';
 import 'package:hotel_booking/reservations/src/postgres_store.dart';
 import 'package:hotel_booking/reservations/src/store.dart';
@@ -53,13 +53,7 @@ Future<void> runApi() async {
     Endpoint(host: 'localhost', port: port, database: 'hotel', username: 'hotel', password: 'hotel')
   ], settings: PoolSettings(sslMode: SslMode.disable));
   final rooms = await PostgresRoomCatalog(pool).all();
-  final email = EmailNotificationSender(
-      sendSeconds: double.parse(Platform.environment['HOTEL_EMAIL_SECONDS'] ?? '0'));
-  final notifications = QueuedNotificationSender(
-    email,
-    capacity: int.parse(Platform.environment['HOTEL_QUEUE_CAPACITY'] ?? '10'),
-    workers: int.parse(Platform.environment['HOTEL_WORKERS'] ?? '1'),
-  );
+  final email = EmailNotificationSender();
   final stats = Stats();
   final redisPort = int.parse(Platform.environment['HOTEL_REDIS_PORT'] ?? '6379');
   final redis = await RedisConnection().connect('localhost', redisPort);
@@ -73,7 +67,8 @@ Future<void> runApi() async {
         final store = PostgresReservationStore(transaction, rooms);
         final keys = PostgresIdempotencyStore(transaction);
         final answer = await work(
-            BookingService(rooms, CountingReservationStore(store, stats), notifications,
+            BookingService(
+                rooms, CountingReservationStore(store, stats), OutboxNotificationSender(transaction),
                 slowStep: slowStep),
             keys);
         await store.saveChanges();
@@ -98,7 +93,7 @@ Future<void> runApi() async {
       work(BookingService(
           rooms,
           CountingReservationStore(PostgresReservationStore(database, rooms), stats),
-          notifications));
+          email));
 
   Future<ReadAnswer> reads(
       ReadFrom wanted, FutureOr<Response> Function(BookingService service) work) async {
@@ -115,18 +110,8 @@ Future<void> runApi() async {
   }
 
   final apiPort = int.parse(Platform.environment['HOTEL_PORT'] ?? '5080');
-  ProcessSignal.sigint.watch().listen((_) async {
-    print('Draining the notification queue...');
-    await notifications.close(drain: true);
-    final left = notifications.counts();
-    print('Notification worker stopped. '
-        'accepted=${left.accepted} completed=${left.completed} queued=${left.queued}');
-    exit(0);
-  });
-
   await serve(
-      createApi(rooms, unitOfWork, reads, ownWrites, stats, cache,
-          notificationCounts: notifications.counts),
+      createApi(rooms, unitOfWork, reads, ownWrites, stats, cache),
       'localhost',
       apiPort);
   print('Listening on http://localhost:$apiPort');

@@ -98,3 +98,14 @@ What each practice changed in this project.
 - Showed the blocking window: locks held by the abandoned prepared transactions, another booking hanging, manual COMMIT PREPARED from the decision log.
 - Tests: +4 coordinator tests with fake participants. 34 green.
 - Docs: two-phase-commit.md, adr-007-two-phase-commit.md, design-notes.md P12b.
+
+## P12c · An outbox, a saga, and a clash you can see
+- Detailed course pages were not published yet (only the planning brief); built from the brief.
+- Reproduced a lost confirmation: P10's in-memory queue, process killed after booking R101 (tool/outbox.dart lost).
+- Outbox: `outbox` table (ids from 9001); `OutboxNotificationSender` (Reservations) writes the confirmation in the booking's transaction; the app's unit of work now uses it instead of the in-memory queue.
+- Broker: Redis stream on port 6380 (`broker` service in docker-compose.yml); lib/broker.dart (`RedisStreamBroker`, consumer group read + XACK).
+- Relay: lib/outbox_relay.dart publishes each unsent row, then marks it sent. Killed between the two: note 9001 published twice, marked once.
+- Email worker with an inbox (lib/notifications/src/inbox.dart, `notification_inbox` table): the duplicate is skipped, one email sent.
+- Saga: lib/saga.dart (`SagaCoordinator`, `PostgresSagaLog` → `saga_runs`, `saga_log`); tool/saga.dart runs reserve room → take deposit → channel manager → confirm. Completed, Compensated (declined deposit cancels the room), NeedsAttention (refund refused) shown in the in-tray. PaymentService gained `refund`.
+- Version vectors: lib/version_vector.dart (`VersionVector`, `applyWrite`); `guest_requests` table; tool/clash.dart shows a concurrent edit reported as a clash, then resolved by a person; a stale write refused.
+- Tests: +7 (41 green). Docs: outbox-saga-clash.md, adr-008-sagas-and-local-transactions.md, design-notes.md P12c.

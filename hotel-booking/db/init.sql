@@ -33,3 +33,36 @@ CREATE TABLE idempotency_keys (
 );
 
 SELECT pg_create_physical_replication_slot('replica');
+
+CREATE TABLE outbox (
+  id         bigint GENERATED ALWAYS AS IDENTITY (START WITH 9001) PRIMARY KEY,
+  topic      text NOT NULL,
+  payload    jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  sent_at    timestamptz
+);
+
+CREATE TABLE notification_inbox (
+  note_id    bigint PRIMARY KEY,
+  handled_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE saga_runs (
+  id         text PRIMARY KEY,
+  status     text NOT NULL CHECK (status IN ('Running', 'Completed', 'Compensated', 'NeedsAttention')),
+  step       text,
+  error      text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE saga_log (
+  run_id  text NOT NULL,
+  at      timestamptz NOT NULL DEFAULT clock_timestamp(),
+  step    text NOT NULL,
+  outcome text NOT NULL
+);
+
+CREATE TABLE guest_requests (
+  reservation_id text PRIMARY KEY,
+  siblings       jsonb NOT NULL
+);
