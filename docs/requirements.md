@@ -20,3 +20,7 @@ Check: Maya cancels R101 → R7 is free again for 12–14.
 A booking can be looked up by its id.
 Check: R101 → Maya, R7, 12–14 November, Confirmed.
 
+
+## R6 Failed message
+If the confirmation cannot be sent, the booking stays saved and Accepted, and the failure is reported.
+Check: the sender fails for Maya's R7 12–14 November → Accepted R101, notificationFailed = true, the store still has 1 reservation.

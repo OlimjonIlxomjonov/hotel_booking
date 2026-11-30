@@ -12,14 +12,28 @@ final nora = Guest('Nora', 'nora@example.com');
 DateRange nov(int checkIn, int checkOut) =>
     DateRange(DateTime.utc(2026, 11, checkIn), DateTime.utc(2026, 11, checkOut));
 
+class FakeNotificationSender implements NotificationSender {
+  FakeNotificationSender({this.fail = false});
+
+  final bool fail;
+  final List<String> sent = [];
+
+  @override
+  void sendConfirmation(Reservation reservation) {
+    if (fail) throw StateError('The mail server is down.');
+    sent.add(reservation.id);
+  }
+}
+
 // The only place that builds the service: a refactoring changes this record, not every test.
-({BookingService service, ReservationStore store, EmailSender email}) newService() {
-  final store = ReservationStore();
-  final email = EmailSender();
+({BookingService service, InMemoryReservationStore store, FakeNotificationSender sender})
+    newService({bool failingSender = false}) {
+  final store = InMemoryReservationStore();
+  final sender = FakeNotificationSender(fail: failingSender);
   return (
-    service: BookingService([r7, r8], store, email),
+    service: BookingService([r7, r8], store, sender),
     store: store,
-    email: email,
+    sender: sender,
   );
 }
 
@@ -60,6 +74,21 @@ void main() {
     await fixture.service.reserve(maya, r7, nov(12, 14));
     await fixture.service.reserve(omar, r7, nov(13, 15));
     await fixture.service.reserve(nora, r7, nov(14, 16));
-    expect(fixture.email.sent, 2);
+    expect(fixture.sender.sent, ['R101', 'R102']);
+  });
+
+  test('a failed confirmation keeps the booking', () async {
+    final fixture = newService(failingSender: true);
+    final result = await fixture.service.reserve(maya, r7, nov(12, 14));
+    expect('$result', 'Accepted R101');
+    expect(result.notificationFailed, isTrue);
+    expect(fixture.store.count, 1);
+  });
+
+  test('SMS confirmations need no change to BookingService', () async {
+    final sms = SmsNotificationSender();
+    final service = BookingService([r7, r8], InMemoryReservationStore(), sms);
+    await service.reserve(maya, r7, nov(12, 14));
+    expect(sms.sent, 1);
   });
 }
