@@ -5,8 +5,19 @@ import 'package:hotel_booking/rooms/rooms.dart';
 
 import 'domain.dart';
 
+class OverlapRejected implements Exception {
+  OverlapRejected(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'OverlapRejected: $message';
+}
+
 abstract interface class ReservationStore {
   FutureOr<int> get count;
+
+  FutureOr<String> nextReservationId();
 
   FutureOr<bool> hasOverlap(Room room, DateRange stay);
 
@@ -47,8 +58,12 @@ class BookingService {
 
     await Future<void>.delayed(slowStep);
 
-    final reservation = Reservation('R${101 + await store.count}', guest, room, stay);
-    await store.save(reservation);
+    final reservation = Reservation(await store.nextReservationId(), guest, room, stay);
+    try {
+      await store.save(reservation);
+    } on OverlapRejected {
+      return BookingResult('Unavailable');
+    }
     try {
       notifications.sendConfirmation(
           Confirmation(reservation.id, guest.email, room.number, stay.checkIn, stay.checkOut));

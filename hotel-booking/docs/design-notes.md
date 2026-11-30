@@ -100,3 +100,11 @@ Booking (POST) and cancelling (DELETE) never read the cache: they always ask Pos
 - Checks: 17 green (8 behaviour + 3 architecture + 6 API).
 - 1,000 searches: 2,000 database queries without the cache, 2 with it (999 hits).
 - Stale result seen before invalidation; after invalidation the search is fresh right after a booking or cancel. The race still double-books (P09).
+
+# P09 design notes
+
+## After
+- Checks: 19 green (8 behaviour + 3 architecture + 8 API, including the two concurrency tests).
+- `--race` now prints "Only one guest has R7." (the list store refuses an overlapping save).
+- Race tool against one and against two instances: one 201 and one 409; exactly one Confirmed reservation for R7.
+- A direct INSERT in psql is refused by `reservations_no_overlap`.

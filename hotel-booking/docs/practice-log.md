@@ -50,3 +50,12 @@ What each practice changed in this project.
 - Tests: in-memory KeyValueStore in the API tests, +2 cache tests ("second search is answered by the cache", "a booking and a cancel make the next search fresh"). 17 green.
 - Measured: no cache 2,000 queries / p95 1.3 ms; cache 2 queries, 999 hits / p95 0.9 ms. Reproduced the stale result (R7 still listed after booking, Omar still gets 409), fixed with invalidation; hot-key notes for New Year.
 - Docs: cache-experiment.md, adr-002-cache-availability.md, design-notes.md P08 (Cache rule, After).
+
+## P09 · Protect the last seat
+- Reproduced the double booking with tool/race_http.dart (two POSTs at the same moment) against one and against two app instances; HOTEL_SLOW_STEP and HOTEL_PORT added to the wiring.
+- Reservation ids now come from a PostgreSQL sequence `reservation_ids` via `nextReservationId()` in the store contract (the list store counts rows).
+- docs/interleaving.md: the 8-step trace, the anomaly (write skew), and the four repairs with measured costs: in-process lock (works only with one instance), SELECT ... FOR UPDATE on a guard row (loser waited 0.90 s), optimistic version check (nobody waited, loser retried), exclusion constraint.
+- Kept: `reservations_no_overlap` EXCLUDE USING gist constraint (btree_gist) in db/init.sql. Turning it on failed over the duplicate rows until one was cancelled. A direct psql INSERT is refused.
+- Code: `OverlapRejected`; PostgresReservationStore maps SQLSTATE 23P01 to it; BookingService answers Unavailable; the list store's save refuses overlaps too, so `--race` now says "Only one guest has R7."
+- Tests: +2 concurrency tests (two bookings at the same moment give one reservation; store refuses an overlapping save without the pre-check). 19 green.
+- docs/adr-003-booking-concurrency.md.
